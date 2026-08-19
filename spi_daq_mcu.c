@@ -8,9 +8,10 @@
 // 2025-09-26 Update for use on the manufactured PCB.
 // 2025-10-17,18 Have the analog sampling happening.
 // 2026-04-27 CRC for SPI transfer of analog data.
+// 2026-08-19 Potential timeout on waiting for ADC result. 
 
 // This version string will be reported by the version command (124)
-#define VERSION_STR "v0.5 2026-04-27"
+#define VERSION_STR "v0.6 2026-08-19"
 
 #include "global_defs.h"
 #include <xc.h>
@@ -346,6 +347,7 @@ int main(void)
     iopins_init();
     spi0_init();
     adc0_init();
+    uint8_t time_out_flag = 0;
     vreg[0] = SAMPLING;
     ei();
     while (1) {
@@ -363,6 +365,7 @@ int main(void)
         }
         if (vreg[0] == SAMPLING) {
             // Sample all analog channels.
+            time_out_flag = 0;
             if (vreg[5] && !overrideLED) LED_ON(); // turn on if not suppressed
             // Build up the ADC command-register byte from our options.
             uint8_t adc_cmd = ADC_DIFF_bm;
@@ -388,13 +391,45 @@ int main(void)
                     pos_bits |= ADC_VIA_DIRECT_gc;
                     neg_bits |= ADC_VIA_DIRECT_gc;
                 }
+                // We will use TimerA0 to provide a 1 millisecond time-out
+                // when waiting for the ADC result, just in case the converter
+                // is stalled.
+                // We expect single conversions to take about 10 microseconds.
+                // 16 burst conversions for a 16-bit result should take less
+                // than 160 microseconds.
+                // 
+                // With a 20MHz main clock, a prescale of DIV1024 gives 51.2 microsecond ticks.
+                TCA0.SINGLE.PER = 20; // 20 ticks == 1 millisecond
+                TCA0.SINGLE.CTRLA = TCA_SINGLE_CLKSEL_DIV1024_gc | TCA_SINGLE_ENABLE_bm;
+                //
                 // Select ADC channel and make the conversion.
                 ADC0.MUXPOS = pos_bits;
                 ADC0.MUXNEG = neg_bits;
                 ADC0.COMMAND = adc_cmd;
-                while (!(ADC0.INTFLAGS & ADC_RESRDY_bm)) { /* wait */ }
+                // Wait for ADC result, but keep an eye on time.
+                while (!(ADC0.INTFLAGS & ADC_RESRDY_bm)) {
+                    if (TCA0.SINGLE.INTFLAGS & TCA_SINGLE_OVF_bm) {
+                        time_out_flag = 1;
+                        break;
+                    }
+                }
                 ADC0.COMMAND = ADC_START_STOP_gc;
-                analogData[i] = (int16_t)ADC0.RESULT; // 16-bit value only
+                // Stop the timer.
+                TCA0.SINGLE.CTRLA &= ~TCA_SINGLE_ENABLE_bm;
+                TCA0.SINGLE.INTFLAGS |= TCA_SINGLE_OVF_bm;
+                if (time_out_flag == 0) {
+                    // The ADC finished before time-out.
+                    analogData[i] = (int16_t)ADC0.RESULT; // 16-bit value only
+                } else {
+                    // The ADC has taken too long to produce a result,
+                    // so insert a value that should look unusual and
+                    // stop trying to collect other values for this pass.
+                    analogData[i] = -1;
+                    // Also, signal that we want the ADC to be reinitialized
+                    // so that, on the next pass, the ADC will behave nicely.
+                    need_to_init_ADC = 1;
+                    break;
+                }
             }
             if (!overrideLED) LED_OFF(); // Turn off only if not manually turned on.
         }
