@@ -11,7 +11,7 @@
 // 2026-08-19 Potential timeout on waiting for ADC result. 
 
 // This version string will be reported by the version command (124)
-#define VERSION_STR "v0.6 2026-08-19"
+#define VERSION_STR "v0.7 2026-08-20"
 
 #include "global_defs.h"
 #include <xc.h>
@@ -396,10 +396,11 @@ int main(void)
                 // is stalled.
                 // We expect single conversions to take about 10 microseconds.
                 // 16 burst conversions for a 16-bit result should take less
-                // than 160 microseconds.
+                // than 160 microseconds, however, interruptions from SPI
+                // transfers may take up to a millisecond.
                 // 
                 // With a 20MHz main clock, a prescale of DIV1024 gives 51.2 microsecond ticks.
-                TCA0.SINGLE.PER = 20; // 20 ticks == 1 millisecond
+                TCA0.SINGLE.PER = 40; // 40 ticks == 2 millisecond
                 TCA0.SINGLE.CTRLA = TCA_SINGLE_CLKSEL_DIV1024_gc | TCA_SINGLE_ENABLE_bm;
                 //
                 // Select ADC channel and make the conversion.
@@ -416,7 +417,7 @@ int main(void)
                 ADC0.COMMAND = ADC_START_STOP_gc;
                 // Stop the timer.
                 TCA0.SINGLE.CTRLA &= ~TCA_SINGLE_ENABLE_bm;
-                TCA0.SINGLE.INTFLAGS |= TCA_SINGLE_OVF_bm;
+                TCA0.SINGLE.INTFLAGS = TCA_SINGLE_OVF_bm;
                 if (time_out_flag == 0) {
                     // The ADC finished before time-out.
                     analogData[i] = (int16_t)ADC0.RESULT; // 16-bit value only
@@ -425,6 +426,7 @@ int main(void)
                     // so insert a value that should look unusual and
                     // stop trying to collect other values for this pass.
                     analogData[i] = -1;
+                    ADC0.CTRLA &= ~ADC_ENABLE_bm;
                     // Also, signal that we want the ADC to be reinitialized
                     // so that, on the next pass, the ADC will behave nicely.
                     need_to_init_ADC = 1;
