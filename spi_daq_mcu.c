@@ -8,10 +8,11 @@
 // 2025-09-26 Update for use on the manufactured PCB.
 // 2025-10-17,18 Have the analog sampling happening.
 // 2026-04-27 CRC for SPI transfer of analog data.
-// 2026-08-19 Potential timeout on waiting for ADC result. 
+// 2026-08-19 Potential timeout on waiting for ADC result.
+// 2026-08-20 Disable and enable the ADC more often.
 
 // This version string will be reported by the version command (124)
-#define VERSION_STR "v0.7 2026-08-20"
+#define VERSION_STR "v0.8 2026-08-20"
 
 #include "global_defs.h"
 #include <xc.h>
@@ -433,6 +434,10 @@ int main(void)
                     break;
                 }
             }
+            // After servicing all channels, disable ADC and schedule it
+            // to be reinitialized on the next pass.
+            ADC0.CTRLA &= ~ADC_ENABLE_bm;
+            need_to_init_ADC = 1;
             if (!overrideLED) LED_OFF(); // Turn off only if not manually turned on.
         }
     }
