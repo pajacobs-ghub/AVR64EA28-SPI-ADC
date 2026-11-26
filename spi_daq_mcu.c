@@ -10,9 +10,10 @@
 // 2026-04-27 CRC for SPI transfer of analog data.
 // 2026-08-19 Potential timeout on waiting for ADC result.
 // 2026-08-20 Disable and enable the ADC more often.
+// 2026-08-21--2026-11-26 Do not set ADC_FREERUN bit.
 
 // This version string will be reported by the version command (124)
-#define VERSION_STR "v0.8 2026-08-20"
+#define VERSION_STR "v0.9 2026-08-21"
 
 #include "global_defs.h"
 #include <xc.h>
@@ -158,7 +159,7 @@ void adc0_init(void)
     if (sampnum == 0) {
         ADC0.CTRLF = ADC_SAMPNUM_NONE_gc;
     } else {
-        ADC0.CTRLF = ADC_CHOPPING_bm | ADC_FREERUN_bm | sampnum;
+        ADC0.CTRLF = ADC_CHOPPING_bm | sampnum;
     }
     //
     uint8_t gain_gc = ADC_GAIN_1X_gc;
